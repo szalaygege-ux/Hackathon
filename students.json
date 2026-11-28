@@ -1,4 +1,7 @@
 {
+  "mohamed": { "name": "Mohamed Salem", "email": "mohamed@edu.aau.at", "passcode": "0001", "strikes": 0, "bans": 0 },
+  "nathanya": { "name": "Nathanya Queby Satriani", "email": "nathanya@edu.aau.at", "passcode": "0002", "strikes": 0, "bans": 0 },
+  "frank": { "name": "Frank Ebong", "email": "frank@edu.aau.at", "passcode": "0003", "strikes": 0, "bans": 0 },
   "anna": { "name": "Anna Gruber", "email": "anna@edu.aau.at", "passcode": "1001", "strikes": 0, "bans": 0 },
   "ben": { "name": "Ben Steiner", "email": "ben@edu.aau.at", "passcode": "1002", "strikes": 0, "bans": 0 },
   "chiara": { "name": "Chiara Rossi", "email": "chiara@edu.aau.at", "passcode": "1003", "strikes": 0, "bans": 0 },
