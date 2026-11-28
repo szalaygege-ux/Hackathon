@@ -5,7 +5,8 @@ Features:
 - 50-student dataset with full names, 4-digit passcodes, strikes, and total ban tracking
 - Automatic JSON disk persistence (roombomb_data.json) across server restarts
 - Live /admin dashboard to view all 50 students' passcodes, strikes, bans, and logs
-- Max 4 hours of bookings per person per day (split however you like), booked in minutes
+- Max 4 hours of bookings per person per day; pick the day in a 2-week calendar, start time and minutes
+- Room schedule: all rooms side by side for one day, switch days with < Today >
 - Stop a running booking early ("Stop now" on the booking page or "I'm leaving" on the door screen)
 - "Are you coming?" email 30 min before start (Yes / No links)
 - Check-in within 15 min of start: tap "I'm here" (= cut the fuse)
@@ -16,7 +17,7 @@ Features:
 Pages:
   http://localhost:5000              log in with username + passcode, then booking page
                                      (e.g., anna / 1001, ben / 1002, chiara / 1003, david / 1004)
-  http://localhost:5000/screen/HS 1  the door screen of a room
+  http://localhost:5000/screen/Study Room 1  the door screen of a room
   http://localhost:5000/admin        full 50-student tracker (strikes, bans, passcodes, log)
 
 Run (Windows PowerShell):
@@ -63,7 +64,8 @@ BUILDING_CLOSES = (22, 0)
 BASE_URL = os.environ.get("BASE_URL", "http://localhost:5000")
 
 DATA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "roombomb_data.json")
-ROOMS = ["HS 1", "HS 2", "Study Room 3"]
+ROOMS = ["Study Room 1", "Study Room 2", "Study Room 3"]
+OLD_ROOM_NAMES = {"HS 1": "Study Room 1", "HS 2": "Study Room 2"}   # rooms were renamed
 
 # ---------------- 50-Student Seed Dataset ----------------
 INITIAL_STUDENTS = [
@@ -220,10 +222,12 @@ def load_state():
             "end": datetime.fromisoformat(b["end"]),
             "checked_in_at": datetime.fromisoformat(b["checked_in_at"]) if b.get("checked_in_at") else None,
         })
+    for b in loaded_bookings:
+        b["room"] = OLD_ROOM_NAMES.get(b["room"], b["room"])
     bookings = loaded_bookings
 
     booms = {
-        r: (datetime.fromisoformat(ts), who)
+        OLD_ROOM_NAMES.get(r, r): (datetime.fromisoformat(ts), who)
         for r, (ts, who) in payload.get("booms", {}).items()
     }
 
@@ -285,8 +289,8 @@ def active(b):
     return b["status"] in ("booked", "confirmed", "checked_in")
 
 
-def hours_used_today(user):
-    today = now().date()
+def hours_used_today(user, day=None):
+    today = day or now().date()
     total = timedelta()
     for b in bookings:
         if b["user"] == user and b["start"].date() == today and b["status"] != "cancelled":
@@ -317,8 +321,9 @@ def try_book(user, room, start, end):
     hours = (end - start).total_seconds() / 3600
     if u["banned_until"] and now() < u["banned_until"]:
         return f"{u['full_name']} can't book: banned until {u['banned_until']:%d %b}"
-    if hours_used_today(user) + hours > MAX_HOURS_PER_DAY + 1e-9:
-        return f"{u['full_name']} can't book: only {MAX_HOURS_PER_DAY - hours_used_today(user):.1f} h left today"
+    used = hours_used_today(user, start.date())
+    if used + hours > MAX_HOURS_PER_DAY + 1e-9:
+        return f"{u['full_name']} can't book: only {MAX_HOURS_PER_DAY - used:.1f} h left on {start:%d %b}"
     closes = start.replace(hour=BUILDING_CLOSES[0], minute=BUILDING_CLOSES[1], second=0, microsecond=0)
     if end > closes:
         return f"Can't book past {closes:%H:%M}, the building closes then"
@@ -610,6 +615,44 @@ LOGIN = r"""
  .msg b{display:block}
  details summary{cursor:pointer;color:var(--muted);font-size:14px}
  pre{background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:12px;font-size:12.5px;max-height:320px;overflow:auto;white-space:pre-wrap}
+ .bookform{display:grid;grid-template-columns:minmax(280px,360px) 1fr;gap:28px;align-items:start}
+ @media(max-width:700px){.bookform{grid-template-columns:1fr}}
+ .fields{display:grid;gap:14px}.fields .btn{justify-self:start;padding:10px 28px}
+ .calhead{font-weight:700;margin-bottom:8px}
+ .calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+ .wd{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:2px 0 4px}
+ .calgrid input{position:absolute;opacity:0;pointer-events:none}
+ .day{display:grid;place-items:center;height:38px;border-radius:7px;border:1px solid var(--line);background:#fff;
+      font-weight:600;font-size:14px;color:var(--ink);cursor:pointer;margin:0;position:relative}
+ .day:hover{border-color:var(--brand2)}
+ .day.off{color:#c3c9d1;background:#f7f8fa;cursor:default;font-weight:400}
+ .day.today{border-color:var(--brand2)}
+ .day.mine::after,.dot{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#d99a00}
+ .day.mine::after{position:absolute;bottom:4px}
+ .calgrid input:checked + .day{background:var(--brand);border-color:var(--brand);color:#fff}
+ .calgrid input:focus-visible + .day{outline:2px solid #2c528266}
+ .alert.ok{background:var(--ok-bg);border-color:#a7d8bd}
+ .schedbar{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:12px}
+ .daynav{display:flex;gap:4px}.daynav .btn{min-width:38px;text-align:center}.daynav .on{border-color:var(--brand2);color:var(--brand2)}
+ .daytitle{font-size:16px}
+ .sched{border:1px solid var(--line);border-radius:8px;overflow:auto;max-height:560px}
+ .sched-head{display:flex;position:sticky;top:0;z-index:3;background:#fafbfc;border-bottom:1px solid var(--line)}
+ .timecol-h,.timecol{width:62px;flex:none}
+ .timecol-h{font-size:12px;color:var(--muted);padding:8px;font-weight:600}
+ .roomcol-h{flex:1;min-width:150px;padding:8px;font-size:13px;font-weight:600;text-align:center;border-left:1px solid var(--line)}
+ .sched-body{display:flex;position:relative}
+ .slot-t{height:30px;font-size:12px;color:var(--muted);padding:2px 8px;border-top:1px solid #f0f2f5}
+ .roomcol{flex:1;min-width:150px;position:relative;border-left:1px solid var(--line);cursor:pointer}
+ .slot{height:30px;border-top:1px solid #f0f2f5}.slot:nth-child(odd){background:#fbfcfd}
+ .roomcol:hover .slot{background:#f3f7fb}
+ .bk{position:absolute;left:3px;right:3px;border-radius:6px;padding:3px 8px;font-size:12.5px;line-height:1.35;overflow:hidden;
+     cursor:default;border-left:4px solid #2c8c84;background:#d9f1ee;color:#123b37}
+ .bk b{font-weight:600}.bk span{color:#3b5c58}.bk em{display:block;font-style:normal;font-size:11.5px;opacity:.8}
+ .bk.s-checked_in{background:#dbe7f6;border-left-color:var(--brand2);color:#142c4d}
+ .bk.s-done{background:#eef0f3;border-left-color:#9aa4b0;color:#4a5563}
+ .bk.s-released{background:repeating-linear-gradient(135deg,#fdf4f3 0 8px,#fbeceb 8px 16px);border:1px dashed #e7b4ae;
+     border-left:4px solid #e7b4ae;color:#a86a63;opacity:.75;pointer-events:none}   /* faded: the room is free again */
+ .nowline{position:absolute;left:0;right:0;height:2px;background:var(--bad);z-index:2;pointer-events:none}
  .stats{display:flex;gap:28px;flex-wrap:wrap}.stats div b{display:block;font-size:20px}
  .stats div span{font-size:13px;color:var(--muted)}
 </style>
@@ -673,25 +716,91 @@ def logged_in():
     return name if name in users else None
 
 
+BOOK_DAYS_AHEAD = 14   # how far ahead the calendar goes
+
+
+def calendar_days(user):
+    """Days for the booking calendar: whole weeks (Mon-Sun) covering the next 14 days."""
+    today = now().date()
+    first = today - timedelta(days=today.weekday())
+    last = today + timedelta(days=BOOK_DAYS_AHEAD - 1)
+    last = last + timedelta(days=6 - last.weekday())
+    mine = {b["start"].date() for b in bookings if b["user"] == user and active(b)}
+    days, d = [], first
+    while d <= last:
+        days.append(dict(iso=d.isoformat(), num=d.day, today=d == today, mine=d in mine,
+                         disabled=d < today or d > today + timedelta(days=BOOK_DAYS_AHEAD - 1)))
+        d += timedelta(days=1)
+    months = sorted({datetime.fromisoformat(x["iso"]).strftime("%B %Y") for x in days if not x["disabled"]},
+                    key=lambda m: datetime.strptime(m, "%B %Y"))
+    return days, " – ".join(months)
+
+
+SCHEDULE_FROM, SCHEDULE_TO = 6, 22     # hours shown in the room schedule
+PX_PER_MIN = 1                          # 30 minutes = 30 px
+
+
+def day_schedule(day):
+    """Bookings of every room on one day, with their position in the schedule."""
+    t0 = datetime.combine(day, datetime.min.time()).replace(hour=SCHEDULE_FROM)
+    t1 = t0.replace(hour=SCHEDULE_TO)
+    labels = {"booked": "Booked", "confirmed": "Confirmed", "checked_in": "In use",
+              "done": "", "released": "No-show · now free to book"}
+    cols = []
+    for room in ROOMS:
+        blocks = []
+        for b in bookings:
+            if b["room"] != room or b["status"] == "cancelled":
+                continue
+            start, end = max(b["start"], t0), min(b["end"], t1)
+            if end <= start:
+                continue
+            top = (start - t0).total_seconds() / 60 * PX_PER_MIN
+            height = max((end - start).total_seconds() / 60 * PX_PER_MIN, 18)
+            blocks.append(dict(top=top, height=height, status=b["status"], label=labels.get(b["status"], b["status"]),
+                               name=users[b["user"]]["full_name"],
+                               times=f"{b['start']:%H:%M}–{b['end']:%H:%M}"))
+        cols.append(dict(room=room, blocks=blocks))
+    hours = [f"{h:02d}:{m:02d}" for h in range(SCHEDULE_FROM, SCHEDULE_TO) for m in (0, 30)]
+    now_line = None
+    if day == now().date() and t0 <= now() <= t1:
+        now_line = (now() - t0).total_seconds() / 60 * PX_PER_MIN
+    return dict(cols=cols, hours=hours, height=(SCHEDULE_TO - SCHEDULE_FROM) * 60 * PX_PER_MIN,
+                now_line=now_line, day=day, prev=(day - timedelta(days=1)).isoformat(),
+                next=(day + timedelta(days=1)).isoformat(), is_today=day == now().date())
+
+
+def fail(msg):
+    """Show a message on the booking page (and keep it in the log)."""
+    session["msg"] = msg
+    say(msg)
+    return redirect("/")
+
+
 @app.post("/book")
 def book():
     user, room = logged_in(), request.form["room"]
     if not user:
         return redirect("/login")
     try:
-        in_minutes = float(request.form.get("in_minutes") or 0)
+        day = datetime.strptime(request.form.get("date", ""), "%Y-%m-%d").date()
+        at = datetime.strptime(request.form.get("time", ""), "%H:%M").time()
         duration = float(request.form.get("duration") or 0)
     except ValueError:
-        say("Booking failed: please enter numbers for the start and the duration")
-        return redirect("/")
-    if in_minutes < 0 or duration <= 0:
-        say("Booking failed: the duration must be at least 1 minute")
-        return redirect("/")
-    start = now() + timedelta(minutes=in_minutes)
+        return fail("Please pick a day in the calendar, a start time and a duration.")
+    if duration <= 0:
+        return fail("The duration must be at least 1 minute.")
+    start = datetime.combine(day, at)
+    if start < now() - timedelta(minutes=1):
+        return fail(f"{start:%d %b, %H:%M} has already passed. Please pick a later time.")
+    if day > now().date() + timedelta(days=BOOK_DAYS_AHEAD - 1):
+        return fail(f"You can book at most {BOOK_DAYS_AHEAD} days ahead.")
+    start = max(start, now())
     end = start + timedelta(minutes=duration)
     result = try_book(user, room, start, end)
     if isinstance(result, str):
-        say(result)
+        return fail(result)
+    session["msg_ok"] = f"Booked {room} on {start:%a %d %b}, {start:%H:%M}–{end:%H:%M}."
     return redirect("/")
 
 
@@ -767,6 +876,44 @@ ADMIN_PAGE = r"""
  .msg b{display:block}
  details summary{cursor:pointer;color:var(--muted);font-size:14px}
  pre{background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:12px;font-size:12.5px;max-height:320px;overflow:auto;white-space:pre-wrap}
+ .bookform{display:grid;grid-template-columns:minmax(280px,360px) 1fr;gap:28px;align-items:start}
+ @media(max-width:700px){.bookform{grid-template-columns:1fr}}
+ .fields{display:grid;gap:14px}.fields .btn{justify-self:start;padding:10px 28px}
+ .calhead{font-weight:700;margin-bottom:8px}
+ .calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+ .wd{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:2px 0 4px}
+ .calgrid input{position:absolute;opacity:0;pointer-events:none}
+ .day{display:grid;place-items:center;height:38px;border-radius:7px;border:1px solid var(--line);background:#fff;
+      font-weight:600;font-size:14px;color:var(--ink);cursor:pointer;margin:0;position:relative}
+ .day:hover{border-color:var(--brand2)}
+ .day.off{color:#c3c9d1;background:#f7f8fa;cursor:default;font-weight:400}
+ .day.today{border-color:var(--brand2)}
+ .day.mine::after,.dot{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#d99a00}
+ .day.mine::after{position:absolute;bottom:4px}
+ .calgrid input:checked + .day{background:var(--brand);border-color:var(--brand);color:#fff}
+ .calgrid input:focus-visible + .day{outline:2px solid #2c528266}
+ .alert.ok{background:var(--ok-bg);border-color:#a7d8bd}
+ .schedbar{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:12px}
+ .daynav{display:flex;gap:4px}.daynav .btn{min-width:38px;text-align:center}.daynav .on{border-color:var(--brand2);color:var(--brand2)}
+ .daytitle{font-size:16px}
+ .sched{border:1px solid var(--line);border-radius:8px;overflow:auto;max-height:560px}
+ .sched-head{display:flex;position:sticky;top:0;z-index:3;background:#fafbfc;border-bottom:1px solid var(--line)}
+ .timecol-h,.timecol{width:62px;flex:none}
+ .timecol-h{font-size:12px;color:var(--muted);padding:8px;font-weight:600}
+ .roomcol-h{flex:1;min-width:150px;padding:8px;font-size:13px;font-weight:600;text-align:center;border-left:1px solid var(--line)}
+ .sched-body{display:flex;position:relative}
+ .slot-t{height:30px;font-size:12px;color:var(--muted);padding:2px 8px;border-top:1px solid #f0f2f5}
+ .roomcol{flex:1;min-width:150px;position:relative;border-left:1px solid var(--line);cursor:pointer}
+ .slot{height:30px;border-top:1px solid #f0f2f5}.slot:nth-child(odd){background:#fbfcfd}
+ .roomcol:hover .slot{background:#f3f7fb}
+ .bk{position:absolute;left:3px;right:3px;border-radius:6px;padding:3px 8px;font-size:12.5px;line-height:1.35;overflow:hidden;
+     cursor:default;border-left:4px solid #2c8c84;background:#d9f1ee;color:#123b37}
+ .bk b{font-weight:600}.bk span{color:#3b5c58}.bk em{display:block;font-style:normal;font-size:11.5px;opacity:.8}
+ .bk.s-checked_in{background:#dbe7f6;border-left-color:var(--brand2);color:#142c4d}
+ .bk.s-done{background:#eef0f3;border-left-color:#9aa4b0;color:#4a5563}
+ .bk.s-released{background:repeating-linear-gradient(135deg,#fdf4f3 0 8px,#fbeceb 8px 16px);border:1px dashed #e7b4ae;
+     border-left:4px solid #e7b4ae;color:#a86a63;opacity:.75;pointer-events:none}   /* faded: the room is free again */
+ .nowline{position:absolute;left:0;right:0;height:2px;background:var(--bad);z-index:2;pointer-events:none}
  .stats{display:flex;gap:28px;flex-wrap:wrap}.stats div b{display:block;font-size:20px}
  .stats div span{font-size:13px;color:var(--muted)}
 </style>
@@ -863,6 +1010,44 @@ PAGE = r"""
  .msg b{display:block}
  details summary{cursor:pointer;color:var(--muted);font-size:14px}
  pre{background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:12px;font-size:12.5px;max-height:320px;overflow:auto;white-space:pre-wrap}
+ .bookform{display:grid;grid-template-columns:minmax(280px,360px) 1fr;gap:28px;align-items:start}
+ @media(max-width:700px){.bookform{grid-template-columns:1fr}}
+ .fields{display:grid;gap:14px}.fields .btn{justify-self:start;padding:10px 28px}
+ .calhead{font-weight:700;margin-bottom:8px}
+ .calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+ .wd{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:2px 0 4px}
+ .calgrid input{position:absolute;opacity:0;pointer-events:none}
+ .day{display:grid;place-items:center;height:38px;border-radius:7px;border:1px solid var(--line);background:#fff;
+      font-weight:600;font-size:14px;color:var(--ink);cursor:pointer;margin:0;position:relative}
+ .day:hover{border-color:var(--brand2)}
+ .day.off{color:#c3c9d1;background:#f7f8fa;cursor:default;font-weight:400}
+ .day.today{border-color:var(--brand2)}
+ .day.mine::after,.dot{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#d99a00}
+ .day.mine::after{position:absolute;bottom:4px}
+ .calgrid input:checked + .day{background:var(--brand);border-color:var(--brand);color:#fff}
+ .calgrid input:focus-visible + .day{outline:2px solid #2c528266}
+ .alert.ok{background:var(--ok-bg);border-color:#a7d8bd}
+ .schedbar{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:12px}
+ .daynav{display:flex;gap:4px}.daynav .btn{min-width:38px;text-align:center}.daynav .on{border-color:var(--brand2);color:var(--brand2)}
+ .daytitle{font-size:16px}
+ .sched{border:1px solid var(--line);border-radius:8px;overflow:auto;max-height:560px}
+ .sched-head{display:flex;position:sticky;top:0;z-index:3;background:#fafbfc;border-bottom:1px solid var(--line)}
+ .timecol-h,.timecol{width:62px;flex:none}
+ .timecol-h{font-size:12px;color:var(--muted);padding:8px;font-weight:600}
+ .roomcol-h{flex:1;min-width:150px;padding:8px;font-size:13px;font-weight:600;text-align:center;border-left:1px solid var(--line)}
+ .sched-body{display:flex;position:relative}
+ .slot-t{height:30px;font-size:12px;color:var(--muted);padding:2px 8px;border-top:1px solid #f0f2f5}
+ .roomcol{flex:1;min-width:150px;position:relative;border-left:1px solid var(--line);cursor:pointer}
+ .slot{height:30px;border-top:1px solid #f0f2f5}.slot:nth-child(odd){background:#fbfcfd}
+ .roomcol:hover .slot{background:#f3f7fb}
+ .bk{position:absolute;left:3px;right:3px;border-radius:6px;padding:3px 8px;font-size:12.5px;line-height:1.35;overflow:hidden;
+     cursor:default;border-left:4px solid #2c8c84;background:#d9f1ee;color:#123b37}
+ .bk b{font-weight:600}.bk span{color:#3b5c58}.bk em{display:block;font-style:normal;font-size:11.5px;opacity:.8}
+ .bk.s-checked_in{background:#dbe7f6;border-left-color:var(--brand2);color:#142c4d}
+ .bk.s-done{background:#eef0f3;border-left-color:#9aa4b0;color:#4a5563}
+ .bk.s-released{background:repeating-linear-gradient(135deg,#fdf4f3 0 8px,#fbeceb 8px 16px);border:1px dashed #e7b4ae;
+     border-left:4px solid #e7b4ae;color:#a86a63;opacity:.75;pointer-events:none}   /* faded: the room is free again */
+ .nowline{position:absolute;left:0;right:0;height:2px;background:var(--bad);z-index:2;pointer-events:none}
  .stats{display:flex;gap:28px;flex-wrap:wrap}.stats div b{display:block;font-size:20px}
  .stats div span{font-size:13px;color:var(--muted)}
 </style>
@@ -873,7 +1058,22 @@ PAGE = r"""
  document.addEventListener('focusin', e => { if (e.target.matches('input,select')) busy = true; });
  document.addEventListener('focusout', () => { busy = false; });
  document.addEventListener('input', () => { changed = true; });
- setInterval(() => { if (!busy && !changed) location.reload(); }, 3000);
+ document.addEventListener('change', () => { changed = true; });
+ // Refresh every 3 s, but keep where the page and the schedule were scrolled
+ function saveScroll() {
+   try {
+     const sc = document.querySelector('.sched');
+     sessionStorage.setItem('scroll', JSON.stringify([window.scrollY, sc ? sc.scrollTop : 0]));
+   } catch (e) {}
+ }
+ window.addEventListener('DOMContentLoaded', () => {
+   const sc = document.querySelector('.sched');
+   let saved = null;
+   try { saved = JSON.parse(sessionStorage.getItem('scroll')); sessionStorage.removeItem('scroll'); } catch (e) {}
+   if (saved) { window.scrollTo(0, saved[0]); if (sc) sc.scrollTop = saved[1]; }
+   else if (sc) { const line = document.querySelector('.nowline'); sc.scrollTop = line ? line.offsetTop - 150 : 120; }
+ });
+ setInterval(() => { if (!busy && !changed) { saveScroll(); location.reload(); } }, 3000);
 </script>
 
 <div class=top><div class=in>
@@ -899,31 +1099,80 @@ PAGE = r"""
  <div><b>{{users[me].email}}</b><span>notifications go to</span></div>
 </div></div>
 
-<h2>Rooms</h2>
-<div class=rooms>
-{% for s in screens %}
- <a class="room {{s.color}}" href="/screen/{{s.room}}" target=_blank title="Open the door screen">
-  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-   <span class=name>{{s.room}}</span>
-   {% if s.color == 'green' %}<span class="pill p-ok">Available</span>
-   {% elif s.color == 'yellow' %}<span class="pill p-warn">Awaiting check-in</span>
-   {% else %}<span class="pill p-bad">In use</span>{% endif %}
+<h2>Room schedule</h2>
+<div class=card style="padding:14px 16px">
+ <div class=schedbar>
+  <div class=daynav>
+   <a class="btn sec sm" href="/?day={{sched.prev}}" title="Previous day">&lsaquo;</a>
+   <a class="btn sec sm{{' on' if sched.is_today}}" href="/">Today</a>
+   <a class="btn sec sm" href="/?day={{sched.next}}" title="Next day">&rsaquo;</a>
   </div>
-  <div class="small muted" style="margin-top:6px">{{s.line1|clean}}</div>
-  <div class="small muted">{{s.line2|clean}}</div>
- </a>
-{% endfor %}
+  <b class=daytitle>{{sched.day.strftime('%A %d %B %Y')}}</b>
+  <span class="small muted">Click a free slot to fill in the booking form.</span>
+ </div>
+ <div class=sched>
+  <div class=sched-head>
+   <div class=timecol-h>Time</div>
+   {% for c in sched.cols %}<div class=roomcol-h>{{c.room}}</div>{% endfor %}
+  </div>
+  <div class=sched-body style="height:{{sched.height}}px">
+   <div class=timecol>{% for h in sched.hours %}<div class=slot-t>{{h}}</div>{% endfor %}</div>
+   {% for c in sched.cols %}
+    <div class=roomcol data-room="{{c.room}}" data-day="{{sched.day.isoformat()}}">
+     {% for h in sched.hours %}<div class=slot></div>{% endfor %}
+     {% for b in c.blocks %}
+      <div class="bk s-{{b.status}}" style="top:{{b.top}}px;height:{{b.height}}px" title="{{b.name}} · {{b.times}}{{' · ' + b.label if b.label}}">
+       <b>{{b.name}}</b> <span>{{b.times}}</span>{% if b.label and b.height >= 44 %}<em>{{b.label}}</em>{% endif %}
+      </div>
+     {% endfor %}
+     {% if sched.now_line is not none %}<div class=nowline style="top:{{sched.now_line}}px"></div>{% endif %}
+    </div>
+   {% endfor %}
+  </div>
+ </div>
 </div>
+<script>
+ // Click on a free slot -> put room, day and time into the booking form
+ document.querySelectorAll('.roomcol').forEach(col => col.addEventListener('click', e => {
+   if (e.target.closest('.bk')) return;
+   const y = e.clientY - col.getBoundingClientRect().top;
+   const mins = {{sched_from}} * 60 + Math.floor(y / {{px_per_min}} / 30) * 30;
+   const time = String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
+   const form = document.querySelector('.bookform');
+   form.room.value = col.dataset.room;
+   form.time.value = time;
+   const day = document.getElementById('d' + col.dataset.day);
+   if (day && !day.disabled) day.checked = true;
+   changed = true;
+   form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+ }));
+</script>
 
 <h2>Book a room</h2>
+{% if msg %}<div class="alert bad" style="margin-top:0">{{msg|clean}}</div>{% endif %}
+{% if msg_ok %}<div class="alert ok" style="margin-top:0">{{msg_ok}}</div>{% endif %}
 <div class=card>
- <form method=post action=/book class=form>
-  <div class=wide><label>Room</label><select name=room>{% for r in rooms %}<option>{{r}}</option>{% endfor %}</select></div>
-  <div><label>Starts in (min)</label><input name=in_minutes type=number min=0 value=0></div>
-  <div><label>Duration (min)</label><input name=duration type=number min=1 max=240 value=60></div>
-  <div><button class=btn>Book</button></div>
+ <form method=post action=/book class=bookform>
+  <div class=cal>
+   <div class=calhead>{{cal_title}}</div>
+   <div class=calgrid>
+    {% for w in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}<div class=wd>{{w}}</div>{% endfor %}
+    {% for d in days %}
+     {% if d.disabled %}<span class="day off">{{d.num}}</span>
+     {% else %}<input type=radio name=date id="d{{d.iso}}" value="{{d.iso}}" {{'checked' if d.today}}>
+      <label for="d{{d.iso}}" class="day{{' today' if d.today}}{{' mine' if d.mine}}" title="{{d.iso}}">{{d.num}}</label>{% endif %}
+    {% endfor %}
+   </div>
+   <div class="small muted" style="margin-top:8px"><span class=dot></span> you already have a booking that day</div>
+  </div>
+  <div class=fields>
+   <div><label>Room</label><select name=room>{% for r in rooms %}<option>{{r}}</option>{% endfor %}</select></div>
+   <div><label>Start time</label><input name=time type=time value="{{default_time}}" required></div>
+   <div><label>Duration (min)</label><input name=duration type=number min=1 max=240 value=60 required></div>
+   <button class=btn>Book</button>
+  </div>
  </form>
- <p class="small muted" style="margin:10px 0 0">Check in at the door within the check-in window, or the booking is released and you get a strike.</p>
+ <p class="small muted" style="margin:12px 0 0">Check in at the door within the check-in window, or the booking is released and you get a strike.</p>
 </div>
 
 <h2>My bookings</h2>
@@ -974,6 +1223,11 @@ def home():
     me = logged_in()
     if not me:
         return redirect("/login")
+    days, cal_title = calendar_days(me)
+    try:
+        day = datetime.strptime(request.args.get("day", ""), "%Y-%m-%d").date()
+    except ValueError:
+        day = now().date()
     return render_template_string(
         PAGE,
         demo=DEMO,
@@ -988,6 +1242,14 @@ def home():
         ask=[b for b in bookings if b["user"] == me and b["asked"] and b["status"] == "booked"],
         now=now(),
         max_hours=MAX_HOURS_PER_DAY,
+        days=days,
+        cal_title=cal_title,
+        default_time=(now() + timedelta(minutes=1)).strftime("%H:%M"),
+        msg=session.pop("msg", None),
+        msg_ok=session.pop("msg_ok", None),
+        sched=day_schedule(day),
+        sched_from=SCHEDULE_FROM,
+        px_per_min=PX_PER_MIN,
     )
 
 
