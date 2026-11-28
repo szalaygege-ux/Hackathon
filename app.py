@@ -9,6 +9,8 @@ Features:
 - "Are you coming?" email 30 min before start (Yes / No links)
 - Check-in within 15 min of start: tap "I'm here" (= cut the fuse)
 - No check-in -> BOOM 💥, room is freed, strike; 3 strikes = banned for the semester
+- Room left messy -> the door board compares a "before" and "after" photo and
+  reports it (POST /api/rooms/<room>/inspection) -> strike for the last booker
 
 Pages:
   http://localhost:5000              log in with username + passcode, then booking page
@@ -313,18 +315,23 @@ def try_book(user, room, start, end):
     return b
 
 
-def give_strike(user):
+def give_strike(user, reason="noshow", room=None):
     u = users[user]
     u["strikes"] += 1
-    say(f"{u['full_name']} ({user}) got a strike ({u['strikes']}/{STRIKES_FOR_BAN})")
+    why = "left the room messy" if reason == "messy" else "no-show"
+    say(f"{u['full_name']} ({user}) got a strike for {why} ({u['strikes']}/{STRIKES_FOR_BAN})")
     if u["strikes"] < STRIKES_FOR_BAN:
-        send_email(
-            user,
-            f"💥 You got a strike ({u['strikes']}/{STRIKES_FOR_BAN})",
-            f"Hi {u['full_name']}, you booked a room and didn't show up, so it was freed for others. "
-            f"At {STRIKES_FOR_BAN} strikes you can't book until the end of the semester. "
-            f"Tip: if you can't come, cancel or answer No. That never gives a strike.",
-        )
+        if reason == "messy":
+            subject = f"🧹 You got a strike for leaving {room or 'the room'} messy ({u['strikes']}/{STRIKES_FOR_BAN})"
+            text = (f"Hi {u['full_name']}, the room camera found trash left behind after your booking"
+                    f"{' in ' + room if room else ''}. Please leave rooms clean for the next students. "
+                    f"At {STRIKES_FOR_BAN} strikes you can't book until the end of the semester.")
+        else:
+            subject = f"💥 You got a strike ({u['strikes']}/{STRIKES_FOR_BAN})"
+            text = (f"Hi {u['full_name']}, you booked a room and didn't show up, so it was freed for others. "
+                    f"At {STRIKES_FOR_BAN} strikes you can't book until the end of the semester. "
+                    f"Tip: if you can't come, cancel or answer No. That never gives a strike.")
+        send_email(user, subject, text)
     if u["strikes"] >= STRIKES_FOR_BAN:
         u["banned_until"] = SEMESTER_END
         u["strikes"] = 0
@@ -443,6 +450,67 @@ def checkin(room):
     b["status"], b["checked_in_at"] = "checked_in", max(now(), b["start"])
     say(f"✂️ {users[b['user']]['full_name']} cut the fuse in {room} (checked in)")
     return jsonify(ok=True)
+
+
+@app.post("/api/rooms/<room>/checkout")
+def checkout(room):
+    """The board calls this when someone taps "I'm leaving": the booking ends now."""
+    b = current_booking(room)
+    if not b or b["status"] != "checked_in":
+        return jsonify(ok=False, message="Nobody is checked in right now"), 400
+    b["end"], b["status"] = now(), "done"
+    say(f"👋 {users[b['user']]['full_name']} left {room} (checked out)")
+    return jsonify(ok=True, user=b["user"])
+
+
+@app.get("/api/rooms/<room>/camera")
+def api_camera(room):
+    """For the camera board: the booking that is about to start / running now.
+    starts_in / ends_in are seconds from now (negative = already passed)."""
+    if room not in ROOMS:
+        return jsonify(error="unknown room"), 404
+    b = current_booking(room)
+    if not b:
+        return jsonify(booking_id=0)
+    return jsonify(booking_id=b["id"], user=users[b["user"]]["full_name"], status=b["status"],
+                   starts_in=(b["start"] - now()).total_seconds(),
+                   ends_in=(b["end"] - now()).total_seconds())
+
+
+@app.post("/api/rooms/<room>/inspection")
+def inspection(room):
+    """The camera board compared the 'before' photo (start of the booking) with the
+    'after' photo (end of the booking).
+    Body: {"booking_id": 7, "messy": true/false, "trash_items": 3}
+    Messy -> strike for the person who booked. No-shows are not inspected."""
+    if room not in ROOMS:
+        return jsonify(ok=False, message="unknown room"), 404
+    data = request.get_json(silent=True) or {}
+    messy = bool(data.get("messy"))
+    items = int(data.get("trash_items", 0))
+    bid = int(data.get("booking_id", 0))
+    if bid:
+        b = next((x for x in bookings if x["id"] == bid and x["room"] == room), None)
+    else:   # no id: the last finished booking of this room
+        done = [x for x in bookings if x["room"] == room and x["status"] == "done"
+                and not x.get("inspected") and now() - x["end"] < timedelta(minutes=30)]
+        b = max(done, key=lambda x: x["end"]) if done else None
+    if not b:
+        say(f"🧹 Inspection of {room}: {'messy' if messy else 'clean'}, but no booking to blame")
+        return jsonify(ok=True, used=False, user=None, strike=False)
+    used = b["status"] in ("done", "checked_in") or b.get("checked_in_at") is not None
+    if not used or b.get("inspected"):
+        return jsonify(ok=True, used=used, user=users[b["user"]]["full_name"], strike=False)
+    b["inspected"], b["messy"], b["trash_items"] = True, messy, items
+    name = users[b["user"]]["full_name"]
+    if messy:
+        say(f"🧹 {room} was left MESSY by {name} ({items} items found)")
+        give_strike(b["user"], reason="messy", room=room)
+    else:
+        say(f"✨ {room} was left clean by {name}")
+        save_state()
+    return jsonify(ok=True, used=True, user=name, strike=messy,
+                   strikes=users[b["user"]]["strikes"], max_strikes=STRIKES_FOR_BAN)
 
 
 @app.post("/api/rooms/<room>/book_now")
@@ -683,6 +751,7 @@ PAGE = """
 <div class=card><b>My bookings</b>
 {% for b in my %}
  <div>{{b.room}} {{b.start.strftime('%H:%M')}}–{{b.end.strftime('%H:%M')}} · {{b.status}}
+ {% if b.inspected %}{{ ' · 🧹 left messy (strike)' if b.messy else ' · ✨ left clean' }}{% endif %}
  {% if b.status in ('booked','confirmed') %}
   <form method=post action="/cancel/{{b.id}}" style=display:inline><button>Cancel</button></form>
  {% endif %}</div>
