@@ -653,6 +653,20 @@ LOGIN = r"""
  .bk.s-released{background:repeating-linear-gradient(135deg,#fdf4f3 0 8px,#fbeceb 8px 16px);border:1px dashed #e7b4ae;
      border-left:4px solid #e7b4ae;color:#a86a63;opacity:.75;pointer-events:none}   /* faded: the room is free again */
  .nowline{position:absolute;left:0;right:0;height:2px;background:var(--bad);z-index:2;pointer-events:none}
+ .rules{background:#fff;border:1px solid #f0b8b2;border-left:6px solid var(--bad);border-radius:10px;margin-bottom:18px;overflow:hidden}
+ .rules-head{display:flex;align-items:center;gap:12px;padding:14px 20px;background:var(--bad-bg);color:var(--bad)}
+ .rules-head b{display:block;font-size:16px}.rules-head span{font-size:13px;color:#8a3b33}
+ .rules-grid{display:grid;grid-template-columns:1fr 1fr;gap:0}
+ @media(max-width:760px){.rules-grid{grid-template-columns:1fr}}
+ .rule{display:flex;gap:14px;padding:16px 20px}
+ .rule+.rule{border-left:1px solid #f6d3cf}
+ @media(max-width:760px){.rule+.rule{border-left:0;border-top:1px solid #f6d3cf}}
+ .rule svg{color:var(--bad);flex:none;margin-top:2px}
+ .rule b{display:block;color:var(--ink);margin-bottom:4px}
+ .rule p{margin:0 0 6px;font-size:14px;color:#3a4250}
+ .rule small{display:block;font-size:12.5px;color:var(--muted)}
+ .rules-foot{padding:12px 20px;background:#fff7f6;border-top:1px solid #f6d3cf;font-size:14px;color:#7a1a12}
+ .rules-foot b{color:var(--bad)}
  .stats{display:flex;gap:28px;flex-wrap:wrap}.stats div b{display:block;font-size:20px}
  .stats div span{font-size:13px;color:var(--muted)}
 </style>
@@ -914,6 +928,20 @@ ADMIN_PAGE = r"""
  .bk.s-released{background:repeating-linear-gradient(135deg,#fdf4f3 0 8px,#fbeceb 8px 16px);border:1px dashed #e7b4ae;
      border-left:4px solid #e7b4ae;color:#a86a63;opacity:.75;pointer-events:none}   /* faded: the room is free again */
  .nowline{position:absolute;left:0;right:0;height:2px;background:var(--bad);z-index:2;pointer-events:none}
+ .rules{background:#fff;border:1px solid #f0b8b2;border-left:6px solid var(--bad);border-radius:10px;margin-bottom:18px;overflow:hidden}
+ .rules-head{display:flex;align-items:center;gap:12px;padding:14px 20px;background:var(--bad-bg);color:var(--bad)}
+ .rules-head b{display:block;font-size:16px}.rules-head span{font-size:13px;color:#8a3b33}
+ .rules-grid{display:grid;grid-template-columns:1fr 1fr;gap:0}
+ @media(max-width:760px){.rules-grid{grid-template-columns:1fr}}
+ .rule{display:flex;gap:14px;padding:16px 20px}
+ .rule+.rule{border-left:1px solid #f6d3cf}
+ @media(max-width:760px){.rule+.rule{border-left:0;border-top:1px solid #f6d3cf}}
+ .rule svg{color:var(--bad);flex:none;margin-top:2px}
+ .rule b{display:block;color:var(--ink);margin-bottom:4px}
+ .rule p{margin:0 0 6px;font-size:14px;color:#3a4250}
+ .rule small{display:block;font-size:12.5px;color:var(--muted)}
+ .rules-foot{padding:12px 20px;background:#fff7f6;border-top:1px solid #f6d3cf;font-size:14px;color:#7a1a12}
+ .rules-foot b{color:var(--bad)}
  .stats{display:flex;gap:28px;flex-wrap:wrap}.stats div b{display:block;font-size:20px}
  .stats div span{font-size:13px;color:var(--muted)}
 </style>
@@ -1048,6 +1076,20 @@ PAGE = r"""
  .bk.s-released{background:repeating-linear-gradient(135deg,#fdf4f3 0 8px,#fbeceb 8px 16px);border:1px dashed #e7b4ae;
      border-left:4px solid #e7b4ae;color:#a86a63;opacity:.75;pointer-events:none}   /* faded: the room is free again */
  .nowline{position:absolute;left:0;right:0;height:2px;background:var(--bad);z-index:2;pointer-events:none}
+ .rules{background:#fff;border:1px solid #f0b8b2;border-left:6px solid var(--bad);border-radius:10px;margin-bottom:18px;overflow:hidden}
+ .rules-head{display:flex;align-items:center;gap:12px;padding:14px 20px;background:var(--bad-bg);color:var(--bad)}
+ .rules-head b{display:block;font-size:16px}.rules-head span{font-size:13px;color:#8a3b33}
+ .rules-grid{display:grid;grid-template-columns:1fr 1fr;gap:0}
+ @media(max-width:760px){.rules-grid{grid-template-columns:1fr}}
+ .rule{display:flex;gap:14px;padding:16px 20px}
+ .rule+.rule{border-left:1px solid #f6d3cf}
+ @media(max-width:760px){.rule+.rule{border-left:0;border-top:1px solid #f6d3cf}}
+ .rule svg{color:var(--bad);flex:none;margin-top:2px}
+ .rule b{display:block;color:var(--ink);margin-bottom:4px}
+ .rule p{margin:0 0 6px;font-size:14px;color:#3a4250}
+ .rule small{display:block;font-size:12.5px;color:var(--muted)}
+ .rules-foot{padding:12px 20px;background:#fff7f6;border-top:1px solid #f6d3cf;font-size:14px;color:#7a1a12}
+ .rules-foot b{color:var(--bad)}
  .stats{display:flex;gap:28px;flex-wrap:wrap}.stats div b{display:block;font-size:20px}
  .stats div span{font-size:13px;color:var(--muted)}
 </style>
@@ -1083,6 +1125,30 @@ PAGE = r"""
 </div></div>
 
 <main>
+<section class=rules>
+ <div class=rules-head>
+  <svg viewBox="0 0 24 24" width=22 height=22 aria-hidden=true><path fill="currentColor" d="M12 2 1 21h22L12 2zm0 4.2L19.5 19h-15L12 6.2zM11 10v4h2v-4h-2zm0 6v2h2v-2h-2z"/></svg>
+  <div><b>Study room rules</b><span>Please read before you book</span></div>
+ </div>
+ <div class=rules-grid>
+  <div class=rule>
+   <svg viewBox="0 0 24 24" width=26 height=26 aria-hidden=true><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>
+   <div><b>Keep your voice down</b>
+    <p>The study rooms are next to each other, so please be considerate of the people studying around you.
+     A sound sensor in each room checks the noise level and the door screen will ask you to lower your voice if it gets too loud.</p>
+    <small>Privacy: only the loudness is measured. Nothing is recorded, stored or sent.</small></div>
+  </div>
+  <div class=rule>
+   <svg viewBox="0 0 24 24" width=26 height=26 aria-hidden=true><path fill="currentColor" d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>
+   <div><b>Leave the room as you found it</b>
+    <p>Be respectful of the people who use the room after you: take your trash with you and leave nothing behind.
+     A camera takes a picture of the room at the start and at the end of your booking. If the room is left messy, you get a strike.</p>
+    <small>Privacy: the pictures are taken only at the exact start and the exact end of the booking, when no one should be in the room. They are compared on the device to find leftover objects and are never stored.</small></div>
+  </div>
+ </div>
+ <div class=rules-foot><b>{{max_strikes}} strikes</b> (messy room or missed booking) = you can't book a study room until the end of the semester.</div>
+</section>
+
 {% for b in ask %}
  <div class="alert warn"><b>Are you coming to {{b.room}} at {{b.start.strftime('%H:%M')}}?</b><br>
   If you can't make it, release the room. Releasing never gives a strike.<br>
@@ -1248,6 +1314,7 @@ def home():
         msg=session.pop("msg", None),
         msg_ok=session.pop("msg_ok", None),
         sched=day_schedule(day),
+        semester_end=SEMESTER_END,
         sched_from=SCHEDULE_FROM,
         px_per_min=PX_PER_MIN,
     )
