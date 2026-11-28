@@ -57,6 +57,9 @@ ROOMS = ["HS 1", "HS 2", "Study Room 3"]
 
 # ---------------- 50-Student Seed Dataset ----------------
 INITIAL_STUDENTS = [
+    ("Mohamed", "Mohamed Salem", "0001"),
+    ("Nathanya", "Nathanya Queby Satriani", "0002"),
+    ("Frank", "Frank Ebong", "0003"),
     ("Anna", "Anna Gruber", "1001"),
     ("Ben", "Ben Steiner", "1002"),
     ("Chiara", "Chiara Rossi", "1003"),
@@ -570,7 +573,7 @@ LOGIN = """
   <button>Log in</button>
  </form>
  <p class=small>
-  Sample accounts: <b>anna</b> (1001), <b>ben</b> (1002), <b>chiara</b> (1003), <b>david</b> (1004) … up to 50 students.<br>
+  Sample accounts: <b>mohamed</b> (0001), <b>nathanya</b> (0002), <b>frank</b> (0003), <b>anna</b> (1001) … 53 people in total.<br>
   <a href=/admin>View all 50 students &amp; passcodes →</a>
  </p>
  {% if error %}<p class=err>{{error}}</p>{% endif %}
