@@ -1,5 +1,5 @@
 """
-Smart Room Assistant - "The Room Bomb" 💣
+Library Study Rooms - booking service ("The Room Bomb")
 
 Features:
 - 50-student dataset with full names, 4-digit passcodes, strikes, and total ban tracking
@@ -33,6 +33,16 @@ from email.message import EmailMessage
 from flask import Flask, jsonify, request, redirect, render_template_string, session
 
 app = Flask(__name__)
+
+_EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2300-\u23FF\u2B00-\u2BFF\uFE0F\u200D]")
+
+
+def clean(text):
+    """Text without emoji, for the booking website."""
+    return re.sub(r"\s{2,}", " ", _EMOJI.sub("", str(text or ""))).strip(" ·-")
+
+
+app.jinja_env.filters["clean"] = clean
 app.secret_key = os.environ.get("SECRET_KEY") or "room-bomb-demo-key"
 app.permanent_session_lifetime = timedelta(days=30)
 UNI_DOMAIN = "edu.aau.at"
@@ -46,7 +56,7 @@ EARLY_CHECKIN = timedelta(seconds=20) if DEMO else timedelta(minutes=10)
 HURRY_AT = timedelta(seconds=20) if DEMO else timedelta(minutes=5)
 FINAL_AT = timedelta(seconds=10) if DEMO else timedelta(minutes=1)
 BOOM_SHOW = timedelta(seconds=12) if DEMO else timedelta(minutes=3)
-CELEBRATE = timedelta(seconds=10) if DEMO else timedelta(minutes=1)
+CELEBRATE = timedelta(seconds=5)   # how long "Defused!" / "Phew!" / "You're late!" stays on the door screen
 STRIKES_FOR_BAN = 3
 SEMESTER_END = datetime(2027, 2, 28, 23, 59)
 BUILDING_CLOSES = (22, 0)
@@ -361,11 +371,11 @@ def apply_rules():
                 b["user"],
                 f"Are you coming to {b['room']} at {b['start']:%H:%M}?",
                 f"You booked {b['room']} {b['start']:%H:%M}–{b['end']:%H:%M}. "
-                f"Can't come? Say No: the room is freed and you get no strike. "
-                f"If you don't show up, the bomb goes off 💣",
+                f"Can't come? Answer No: the room is released and you get no strike. "
+                f"If you don't check in at the door, the booking is released and you get a strike.",
                 [
                     ("Yes, I'm coming", f"{BASE_URL}/answer/{b['id']}/yes"),
-                    ("No, free the room", f"{BASE_URL}/answer/{b['id']}/no"),
+                    ("No, release the room", f"{BASE_URL}/answer/{b['id']}/no"),
                 ],
             )
         if b["status"] == "checked_in" and t >= b["end"]:
@@ -552,31 +562,82 @@ def answer(bid, answer):
 
 
 # ---------------- Log in with the uni account + passcode ----------------
-LOGIN = """
-<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
-<title>Log in · Room Bomb</title>
+LOGIN = r"""
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <style>
- body{font-family:system-ui;margin:0;min-height:100vh;display:grid;place-items:center;background:#1f9d55}
- .box{background:#fff;border-radius:16px;padding:24px;width:min(92vw,400px);box-shadow:0 10px 30px #0003}
- h1{margin:0 0 4px}label{display:block;margin-top:12px;font-weight:600}
- .row{display:flex;align-items:center;gap:6px}.row span{color:#555;white-space:nowrap}
- input{width:100%;font-size:16px;padding:10px;border:1px solid #ccc;border-radius:8px;box-sizing:border-box}
- button{width:100%;margin-top:16px;font-size:17px;padding:12px;border:0;border-radius:10px;background:#111;color:#fff;cursor:pointer}
- .err{color:#c00;margin-top:10px;font-weight:600}.small{font-size:13px;color:#555;margin-top:14px;line-height:1.4}
+ :root{--ink:#1d2330;--muted:#5f6b7a;--line:#e3e7ec;--bg:#f4f6f8;--brand:#1f3a5f;--brand2:#2c5282;
+       --ok:#1e7d4f;--ok-bg:#e6f4ec;--warn:#9a6200;--warn-bg:#fdf3dc;--bad:#b42318;--bad-bg:#fdecea}
+ *{box-sizing:border-box}
+ body{margin:0;font:15px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+ a{color:var(--brand2)}
+ .top{background:var(--brand);color:#fff}
+ .top .in{max-width:1040px;margin:auto;padding:14px 20px;display:flex;align-items:center;gap:16px}
+ .logo{width:34px;height:34px;border-radius:8px;background:#fff;color:var(--brand);display:grid;place-items:center;font-weight:800;font-size:15px;letter-spacing:.5px}
+ .brand b{display:block;font-size:17px;letter-spacing:.2px}.brand span{font-size:12.5px;opacity:.8}
+ .top nav{margin-left:auto;display:flex;gap:18px;align-items:center;font-size:14px}
+ .top nav a{color:#fff;text-decoration:none;opacity:.9}.top nav a:hover{opacity:1;text-decoration:underline}
+ main{max-width:1040px;margin:auto;padding:24px 20px 48px}
+ h2{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:28px 0 10px;font-weight:600}
+ .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+ .muted{color:var(--muted)}.small{font-size:13px}
+ .rooms{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+ .room{display:block;background:#fff;border:1px solid var(--line);border-left:5px solid var(--ok);border-radius:10px;padding:14px 16px;color:var(--ink);text-decoration:none}
+ .room:hover{box-shadow:0 2px 8px #0000000f}
+ .room.yellow{border-left-color:#d99a00}.room.red{border-left-color:var(--bad)}
+ .room .name{font-weight:700;font-size:16px}
+ .pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
+ .p-ok{background:var(--ok-bg);color:var(--ok)}.p-warn{background:var(--warn-bg);color:var(--warn)}
+ .p-bad{background:var(--bad-bg);color:var(--bad)}.p-off{background:#eef0f3;color:var(--muted)}
+ label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin-bottom:4px}
+ input,select{font:inherit;padding:9px 11px;border:1px solid #cfd6de;border-radius:7px;background:#fff;width:100%}
+ input:focus,select:focus{outline:2px solid #2c528233;border-color:var(--brand2)}
+ .form{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:12px;align-items:end}
+ @media(max-width:640px){.form{grid-template-columns:1fr 1fr}.form .wide{grid-column:1/-1}}
+ .btn{font:inherit;font-weight:600;padding:9px 16px;border-radius:7px;border:1px solid var(--brand);background:var(--brand);color:#fff;cursor:pointer;text-decoration:none;display:inline-block}
+ .btn:hover{background:var(--brand2)}
+ .btn.sec{background:#fff;color:var(--ink);border-color:#cfd6de}.btn.sec:hover{background:#f1f3f6}
+ .btn.danger{background:#fff;color:var(--bad);border-color:#f0b8b2}.btn.danger:hover{background:var(--bad-bg)}
+ .btn.sm{padding:5px 11px;font-size:13px}
+ table{width:100%;border-collapse:collapse;background:#fff}
+ th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);font-size:14px;vertical-align:middle}
+ th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;background:#fafbfc}
+ tr:last-child td{border-bottom:0}
+ .tablewrap{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+ .alert{border-radius:10px;padding:14px 18px;margin:16px 0;border:1px solid}
+ .alert.warn{background:var(--warn-bg);border-color:#f0d48a}.alert.bad{background:var(--bad-bg);border-color:#f0b8b2}
+ .alert .btn{margin:8px 8px 0 0}
+ .msg{border-top:1px solid var(--line);padding:12px 0}.msg:first-child{border-top:0;padding-top:0}
+ .msg b{display:block}
+ details summary{cursor:pointer;color:var(--muted);font-size:14px}
+ pre{background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:12px;font-size:12.5px;max-height:320px;overflow:auto;white-space:pre-wrap}
+ .stats{display:flex;gap:28px;flex-wrap:wrap}.stats div b{display:block;font-size:20px}
+ .stats div span{font-size:13px;color:var(--muted)}
+</style>
+
+<title>Sign in · Library Study Rooms</title>
+<style>
+ body{display:grid;place-items:center;min-height:100vh;padding:20px}
+ .box{width:min(100%,400px)}
+ .head{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+ .head .logo{background:var(--brand);color:#fff}
+ .head b{display:block;font-size:18px}.head span{color:var(--muted);font-size:13px}
+ .row{display:flex;align-items:center;gap:8px}.row span{color:var(--muted);white-space:nowrap;font-size:14px}
+ .field{margin-top:14px}
+ .err{color:var(--bad);background:var(--bad-bg);border-radius:7px;padding:8px 12px;margin-top:14px;font-size:14px}
 </style>
 <div class=box>
- <h1>💣 Room Bomb</h1>
- <p>Log in with your university username and 4-digit passcode.</p>
- <form method=post action=/login>
-  <label>Uni username <div class=row><input name=username placeholder="e.g. anna" required autofocus><span>@{{domain}}</span></div></label>
-  <label>Passcode <input name=password type=password inputmode=numeric placeholder="4-digit passcode" required></label>
-  <button>Log in</button>
- </form>
- <p class=small>
-  Sample accounts: <b>mohamed</b> (0001), <b>nathanya</b> (0002), <b>frank</b> (0003), <b>anna</b> (1001) … 53 people in total.<br>
-  <a href=/admin>View all 50 students &amp; passcodes →</a>
- </p>
- {% if error %}<p class=err>{{error}}</p>{% endif %}
+ <div class=head><div class=logo>LS</div><div><b>Library Study Rooms</b><span>Booking service</span></div></div>
+ <div class=card>
+  <form method=post action=/login>
+   <div class=field><label>University username</label>
+    <div class=row><input name=username placeholder="e.g. anna" required autofocus><span>@{{domain}}</span></div></div>
+   <div class=field><label>Passcode</label><input name=password type=password inputmode=numeric placeholder="4 digits" required></div>
+   <button class=btn style="width:100%;margin-top:18px">Sign in</button>
+  </form>
+  {% if error %}<div class=err>{{error}}</div>{% endif %}
+ </div>
+ <p class="small muted" style="margin-top:14px">Demo accounts: mohamed (0001), nathanya (0002), frank (0003), anna (1001).
+  <a href=/admin>All accounts</a></p>
 </div>
 """
 
@@ -587,13 +648,13 @@ def login():
         username = request.form["username"].strip().lower().split("@")[0]
         passcode = request.form["password"].strip()
         if not re.fullmatch(r"[a-z0-9._-]{2,40}", username):
-            return render_template_string(LOGIN, domain=UNI_DOMAIN, error="Please enter a valid uni username.")
+            return render_template_string(LOGIN, domain=UNI_DOMAIN, error="Please enter a valid university username.")
         name = user_by_username(username)
         if not name:
-            return render_template_string(LOGIN, domain=UNI_DOMAIN, error=f"Student '{username}' is not in the 50-student registry.")
+            return render_template_string(LOGIN, domain=UNI_DOMAIN, error=f"No account found for '{username}'.")
         if users[name]["passcode"] != passcode:
             say(f"Failed login attempt for {users[name]['full_name']} ({username})")
-            return render_template_string(LOGIN, domain=UNI_DOMAIN, error="Wrong passcode. Check /admin for the student passcode list.")
+            return render_template_string(LOGIN, domain=UNI_DOMAIN, error="Wrong passcode.")
         session.permanent = True
         session["user"] = name
         say(f"{users[name]['full_name']} ({username}) logged in")
@@ -658,74 +719,155 @@ def stop(bid):
 
 
 # ---------------- Admin / 50-Student Tracker Page ----------------
-ADMIN_PAGE = """
-<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
-<title>Admin Tracker · Room Bomb</title>
+ADMIN_PAGE = r"""
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <style>
- body{font-family:system-ui;margin:16px;max-width:1050px}
- table{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}
- th,td{border:1px solid #ddd;padding:8px 10px;text-align:left}
- th{background:#111;color:#fff;position:sticky;top:0}
- tr:nth-child(even){background:#f9f9f9}
- .banned{background:#ffe5e5!important;color:#a00;font-weight:700}
- .warn{background:#fff7db!important}
- .pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:700}
- .p-ok{background:#d4f7e2;color:#116b38}.p-ban{background:#ffd6d6;color:#a00}
- pre{background:#111;color:#b9f5d8;padding:12px;border-radius:8px;max-height:300px;overflow:auto;white-space:pre-wrap}
+ :root{--ink:#1d2330;--muted:#5f6b7a;--line:#e3e7ec;--bg:#f4f6f8;--brand:#1f3a5f;--brand2:#2c5282;
+       --ok:#1e7d4f;--ok-bg:#e6f4ec;--warn:#9a6200;--warn-bg:#fdf3dc;--bad:#b42318;--bad-bg:#fdecea}
+ *{box-sizing:border-box}
+ body{margin:0;font:15px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+ a{color:var(--brand2)}
+ .top{background:var(--brand);color:#fff}
+ .top .in{max-width:1040px;margin:auto;padding:14px 20px;display:flex;align-items:center;gap:16px}
+ .logo{width:34px;height:34px;border-radius:8px;background:#fff;color:var(--brand);display:grid;place-items:center;font-weight:800;font-size:15px;letter-spacing:.5px}
+ .brand b{display:block;font-size:17px;letter-spacing:.2px}.brand span{font-size:12.5px;opacity:.8}
+ .top nav{margin-left:auto;display:flex;gap:18px;align-items:center;font-size:14px}
+ .top nav a{color:#fff;text-decoration:none;opacity:.9}.top nav a:hover{opacity:1;text-decoration:underline}
+ main{max-width:1040px;margin:auto;padding:24px 20px 48px}
+ h2{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:28px 0 10px;font-weight:600}
+ .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+ .muted{color:var(--muted)}.small{font-size:13px}
+ .rooms{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+ .room{display:block;background:#fff;border:1px solid var(--line);border-left:5px solid var(--ok);border-radius:10px;padding:14px 16px;color:var(--ink);text-decoration:none}
+ .room:hover{box-shadow:0 2px 8px #0000000f}
+ .room.yellow{border-left-color:#d99a00}.room.red{border-left-color:var(--bad)}
+ .room .name{font-weight:700;font-size:16px}
+ .pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
+ .p-ok{background:var(--ok-bg);color:var(--ok)}.p-warn{background:var(--warn-bg);color:var(--warn)}
+ .p-bad{background:var(--bad-bg);color:var(--bad)}.p-off{background:#eef0f3;color:var(--muted)}
+ label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin-bottom:4px}
+ input,select{font:inherit;padding:9px 11px;border:1px solid #cfd6de;border-radius:7px;background:#fff;width:100%}
+ input:focus,select:focus{outline:2px solid #2c528233;border-color:var(--brand2)}
+ .form{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:12px;align-items:end}
+ @media(max-width:640px){.form{grid-template-columns:1fr 1fr}.form .wide{grid-column:1/-1}}
+ .btn{font:inherit;font-weight:600;padding:9px 16px;border-radius:7px;border:1px solid var(--brand);background:var(--brand);color:#fff;cursor:pointer;text-decoration:none;display:inline-block}
+ .btn:hover{background:var(--brand2)}
+ .btn.sec{background:#fff;color:var(--ink);border-color:#cfd6de}.btn.sec:hover{background:#f1f3f6}
+ .btn.danger{background:#fff;color:var(--bad);border-color:#f0b8b2}.btn.danger:hover{background:var(--bad-bg)}
+ .btn.sm{padding:5px 11px;font-size:13px}
+ table{width:100%;border-collapse:collapse;background:#fff}
+ th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);font-size:14px;vertical-align:middle}
+ th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;background:#fafbfc}
+ tr:last-child td{border-bottom:0}
+ .tablewrap{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+ .alert{border-radius:10px;padding:14px 18px;margin:16px 0;border:1px solid}
+ .alert.warn{background:var(--warn-bg);border-color:#f0d48a}.alert.bad{background:var(--bad-bg);border-color:#f0b8b2}
+ .alert .btn{margin:8px 8px 0 0}
+ .msg{border-top:1px solid var(--line);padding:12px 0}.msg:first-child{border-top:0;padding-top:0}
+ .msg b{display:block}
+ details summary{cursor:pointer;color:var(--muted);font-size:14px}
+ pre{background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:12px;font-size:12.5px;max-height:320px;overflow:auto;white-space:pre-wrap}
+ .stats{display:flex;gap:28px;flex-wrap:wrap}.stats div b{display:block;font-size:20px}
+ .stats div span{font-size:13px;color:var(--muted)}
 </style>
-<h1>📋 Room Bomb — 50-Student Registry &amp; Ban Tracker</h1>
-<p><a href=/>← Back to Booking Page</a> · Data persisted automatically to <code>roombomb_data.json</code></p>
 
-<table>
- <thead>
-  <tr>
-   <th>#</th>
-   <th>Full Name</th>
-   <th>Username</th>
-   <th>Email</th>
-   <th>Passcode</th>
-   <th>Current Strikes</th>
-   <th>Total Bans</th>
-   <th>Status</th>
-  </tr>
- </thead>
- <tbody>
- {% for key, u in students %}
-  {% set is_banned = u.banned_until and now < u.banned_until %}
-  <tr class="{{ 'banned' if is_banned else ('warn' if u.strikes > 0 else '') }}">
-   <td>{{ loop.index }}</td>
-   <td>{{ u.full_name }}</td>
-   <td><b>{{ u.username }}</b></td>
-   <td>{{ u.email }}</td>
-   <td><code>{{ u.passcode }}</code></td>
-   <td>{{ u.strikes }} / {{ max_strikes }}</td>
-   <td><b>{{ u.bans_count }}</b></td>
-   <td>
-    {% if is_banned %}
-     <span class="pill p-ban">BANNED until {{ u.banned_until.strftime('%d %b %Y') }}</span>
-    {% else %}
-     <span class="pill p-ok">Active</span>
-    {% endif %}
-   </td>
-  </tr>
- {% endfor %}
- </tbody>
-</table>
+<title>Admin · Library Study Rooms</title>
 
-<h2>Full System Audit Log</h2>
-<pre>{{ log|join('\\n') }}</pre>
+<div class=top><div class=in>
+ <div class=logo>LS</div>
+ <div class=brand><b>Library Study Rooms</b><span>Booking service{{ ' · demo timings' if demo else '' }}</span></div>
+ <nav>{% if me %}<span>{{ users[me].full_name }}</span><a href=/>Bookings</a>{% endif %}<a href=/admin>Admin</a>{% if me %}<a href=/logout>Sign out</a>{% endif %}</nav>
+</div></div>
+
+<main>
+ <h2 style="margin-top:0">Users</h2>
+ <div class=tablewrap><table>
+  <thead><tr><th>#</th><th>Name</th><th>Username</th><th>Email</th><th>Passcode</th><th>Strikes</th><th>Bans</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for key, u in students %}
+   {% set is_banned = u.banned_until and now < u.banned_until %}
+   <tr>
+    <td class=muted>{{ loop.index }}</td>
+    <td>{{ u.full_name }}</td>
+    <td><b>{{ u.username }}</b></td>
+    <td class=muted>{{ u.email }}</td>
+    <td><code>{{ u.passcode }}</code></td>
+    <td>{% if u.strikes %}<span class="pill p-warn">{{ u.strikes }} / {{ max_strikes }}</span>{% else %}<span class=muted>0 / {{ max_strikes }}</span>{% endif %}</td>
+    <td>{{ u.bans_count }}</td>
+    <td>{% if is_banned %}<span class="pill p-bad">Banned until {{ u.banned_until.strftime('%d %b %Y') }}</span>
+        {% else %}<span class="pill p-ok">Active</span>{% endif %}</td>
+   </tr>
+  {% endfor %}
+  </tbody>
+ </table></div>
+ <h2>Activity log</h2>
+ <pre>{% for line in log %}{{ line|clean }}
+{% endfor %}</pre>
+</main>
 """
 
 
 @app.get("/admin")
 def admin_tracker():
     ordered = sorted(users.items(), key=lambda kv: kv[1]["passcode"])
-    return render_template_string(ADMIN_PAGE, students=ordered, now=now(), max_strikes=STRIKES_FOR_BAN, log=log)
+    return render_template_string(ADMIN_PAGE, students=ordered, now=now(), max_strikes=STRIKES_FOR_BAN, log=log,
+                                  demo=DEMO, me=logged_in(), users=users)
 
 
 # ---------------- Booking page ----------------
-PAGE = """
-<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
+PAGE = r"""
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<style>
+ :root{--ink:#1d2330;--muted:#5f6b7a;--line:#e3e7ec;--bg:#f4f6f8;--brand:#1f3a5f;--brand2:#2c5282;
+       --ok:#1e7d4f;--ok-bg:#e6f4ec;--warn:#9a6200;--warn-bg:#fdf3dc;--bad:#b42318;--bad-bg:#fdecea}
+ *{box-sizing:border-box}
+ body{margin:0;font:15px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+ a{color:var(--brand2)}
+ .top{background:var(--brand);color:#fff}
+ .top .in{max-width:1040px;margin:auto;padding:14px 20px;display:flex;align-items:center;gap:16px}
+ .logo{width:34px;height:34px;border-radius:8px;background:#fff;color:var(--brand);display:grid;place-items:center;font-weight:800;font-size:15px;letter-spacing:.5px}
+ .brand b{display:block;font-size:17px;letter-spacing:.2px}.brand span{font-size:12.5px;opacity:.8}
+ .top nav{margin-left:auto;display:flex;gap:18px;align-items:center;font-size:14px}
+ .top nav a{color:#fff;text-decoration:none;opacity:.9}.top nav a:hover{opacity:1;text-decoration:underline}
+ main{max-width:1040px;margin:auto;padding:24px 20px 48px}
+ h2{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:28px 0 10px;font-weight:600}
+ .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+ .muted{color:var(--muted)}.small{font-size:13px}
+ .rooms{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+ .room{display:block;background:#fff;border:1px solid var(--line);border-left:5px solid var(--ok);border-radius:10px;padding:14px 16px;color:var(--ink);text-decoration:none}
+ .room:hover{box-shadow:0 2px 8px #0000000f}
+ .room.yellow{border-left-color:#d99a00}.room.red{border-left-color:var(--bad)}
+ .room .name{font-weight:700;font-size:16px}
+ .pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
+ .p-ok{background:var(--ok-bg);color:var(--ok)}.p-warn{background:var(--warn-bg);color:var(--warn)}
+ .p-bad{background:var(--bad-bg);color:var(--bad)}.p-off{background:#eef0f3;color:var(--muted)}
+ label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin-bottom:4px}
+ input,select{font:inherit;padding:9px 11px;border:1px solid #cfd6de;border-radius:7px;background:#fff;width:100%}
+ input:focus,select:focus{outline:2px solid #2c528233;border-color:var(--brand2)}
+ .form{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:12px;align-items:end}
+ @media(max-width:640px){.form{grid-template-columns:1fr 1fr}.form .wide{grid-column:1/-1}}
+ .btn{font:inherit;font-weight:600;padding:9px 16px;border-radius:7px;border:1px solid var(--brand);background:var(--brand);color:#fff;cursor:pointer;text-decoration:none;display:inline-block}
+ .btn:hover{background:var(--brand2)}
+ .btn.sec{background:#fff;color:var(--ink);border-color:#cfd6de}.btn.sec:hover{background:#f1f3f6}
+ .btn.danger{background:#fff;color:var(--bad);border-color:#f0b8b2}.btn.danger:hover{background:var(--bad-bg)}
+ .btn.sm{padding:5px 11px;font-size:13px}
+ table{width:100%;border-collapse:collapse;background:#fff}
+ th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);font-size:14px;vertical-align:middle}
+ th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;background:#fafbfc}
+ tr:last-child td{border-bottom:0}
+ .tablewrap{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+ .alert{border-radius:10px;padding:14px 18px;margin:16px 0;border:1px solid}
+ .alert.warn{background:var(--warn-bg);border-color:#f0d48a}.alert.bad{background:var(--bad-bg);border-color:#f0b8b2}
+ .alert .btn{margin:8px 8px 0 0}
+ .msg{border-top:1px solid var(--line);padding:12px 0}.msg:first-child{border-top:0;padding-top:0}
+ .msg b{display:block}
+ details summary{cursor:pointer;color:var(--muted);font-size:14px}
+ pre{background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:12px;font-size:12.5px;max-height:320px;overflow:auto;white-space:pre-wrap}
+ .stats{display:flex;gap:28px;flex-wrap:wrap}.stats div b{display:block;font-size:20px}
+ .stats div span{font-size:13px;color:var(--muted)}
+</style>
+
+<title>Library Study Rooms</title>
 <script>
  let busy = false, changed = false;
  document.addEventListener('focusin', e => { if (e.target.matches('input,select')) busy = true; });
@@ -733,72 +875,97 @@ PAGE = """
  document.addEventListener('input', () => { changed = true; });
  setInterval(() => { if (!busy && !changed) location.reload(); }, 3000);
 </script>
-<title>Room Assistant</title>
-<style>
- body{font-family:system-ui;margin:16px;max-width:960px}
- .rooms{display:flex;gap:12px;flex-wrap:wrap}
- .room{flex:1;min-width:220px;padding:14px;border-radius:14px;color:#fff;text-decoration:none}
- .green{background:#1f9d55}.yellow{background:#e8a317;color:#111}.red{background:#d64545}
- .card{border:1px solid #ddd;border-radius:10px;padding:12px;margin:12px 0}
- .mail{border-left:4px solid #6d5bd0;padding:6px 10px;margin:8px 0;background:#f5f3ff}
- .notify{background:#fff3c4;border:2px solid #e8a317;border-radius:12px;padding:12px 14px;margin:12px 0;font-size:18px}
- button{padding:8px 12px;margin:2px}
- .stop{background:#d64545;color:#fff;border:0;border-radius:8px;font-weight:700}
- pre{background:#111;color:#b9f5d8;padding:10px;border-radius:8px;white-space:pre-wrap}
-</style>
-<h1>💣 The Room Bomb {{ '(demo timings)' if demo else '' }}</h1>
-<p>Click a room to open its door screen · <a href=/admin>📋 View 50-Student Registry &amp; Bans</a></p>
-<div class=rooms>
-{% for s in screens %}
- <a class="room {{s.color}}" href="/screen/{{s.room}}" target=_blank>
-  <b>{{s.room}}</b> · {{s.title}}<br>{{s.line1}}<br>{{s.line2}}</a>
-{% endfor %}
-</div>
 
+<div class=top><div class=in>
+ <div class=logo>LS</div>
+ <div class=brand><b>Library Study Rooms</b><span>Booking service{{ ' · demo timings' if demo else '' }}</span></div>
+ <nav>{% if me %}<span>{{ users[me].full_name }}</span><a href=/>Bookings</a>{% endif %}<a href=/admin>Admin</a>{% if me %}<a href=/logout>Sign out</a>{% endif %}</nav>
+</div></div>
+
+<main>
 {% for b in ask %}
-<div class=notify>🔔 <b>{{users[me].full_name}}, are you coming to {{b.room}} at {{b.start.strftime('%H:%M')}}?</b><br>
- If you can't come, say No: the room is freed and you get no strike.<br>
- <a href="/answer/{{b.id}}/yes"><button>✅ Yes, I'm coming</button></a>
- <a href="/answer/{{b.id}}/no"><button>❌ No, free the room</button></a></div>
+ <div class="alert warn"><b>Are you coming to {{b.room}} at {{b.start.strftime('%H:%M')}}?</b><br>
+  If you can't make it, release the room. Releasing never gives a strike.<br>
+  <a class=btn href="/answer/{{b.id}}/yes">Yes, I'm coming</a><a class="btn sec" href="/answer/{{b.id}}/no">No, release the room</a></div>
 {% endfor %}
-{% if users[me].banned_until %}
-<div class=notify style="background:#ffd6d6;border-color:#d62828">⛔ <b>{{users[me].full_name}}, you are banned from booking until
- {{users[me].banned_until.strftime('%d %b %Y')}}</b> (Total semester bans: {{users[me].bans_count}}).</div>
+{% if users[me].banned_until and users[me].banned_until > now %}
+ <div class="alert bad"><b>Your booking rights are suspended until {{users[me].banned_until.strftime('%d %b %Y')}}.</b>
+  You reached {{max_strikes}} strikes. Total suspensions: {{users[me].bans_count}}.</div>
 {% endif %}
 
-<h2>Hi {{users[me].full_name}} 👋 <small style="font-weight:400;font-size:15px">(<a href=/logout>Log out</a>)</small></h2>
-<p>{{users[me].email}} · {{left}} h left today · Strikes: <b>{{users[me].strikes}}/{{max_strikes}}</b> · Total Bans: <b>{{users[me].bans_count}}</b></p>
+<div class=card><div class=stats>
+ <div><b>{{left}} h</b><span>left today (max {{max_hours}} h)</span></div>
+ <div><b>{{users[me].strikes}} / {{max_strikes}}</b><span>strikes</span></div>
+ <div><b>{{users[me].email}}</b><span>notifications go to</span></div>
+</div></div>
 
-<div class=card><b>Book a room</b>
-<form method=post action=/book>
- <select name=room>{% for r in rooms %}<option>{{r}}</option>{% endfor %}</select>
- starts in <input name=in_minutes type=number min=0 value=0 style=width:5em> min,
- for <input name=duration type=number min=1 max=240 value=60 style=width:5em> min
- <button>Book</button></form>
- <small>How long do you need the room? In minutes (max 240 = 4 h per day).</small></div>
-
-<div class=card><b>My bookings</b>
-{% for b in my %}
- <div>{{b.room}} {{b.start.strftime('%H:%M')}}–{{b.end.strftime('%H:%M')}} · {{b.status}}
- {% if b.inspected %}{{ ' · 🧹 left messy (strike)' if b.messy else ' · ✨ left clean' }}{% endif %}
- {% if b.status in ('booked','confirmed') %}
-  <form method=post action="/cancel/{{b.id}}" style=display:inline><button>Cancel</button></form>
- {% endif %}
- {% if b.status == 'checked_in' %}
-  <form method=post action="/stop/{{b.id}}" style=display:inline><button class=stop>⏹ Stop now (I'm leaving)</button></form>
- {% endif %}</div>
-{% else %}<div>No bookings yet</div>{% endfor %}
+<h2>Rooms</h2>
+<div class=rooms>
+{% for s in screens %}
+ <a class="room {{s.color}}" href="/screen/{{s.room}}" target=_blank title="Open the door screen">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+   <span class=name>{{s.room}}</span>
+   {% if s.color == 'green' %}<span class="pill p-ok">Available</span>
+   {% elif s.color == 'yellow' %}<span class="pill p-warn">Awaiting check-in</span>
+   {% else %}<span class="pill p-bad">In use</span>{% endif %}
+  </div>
+  <div class="small muted" style="margin-top:6px">{{s.line1|clean}}</div>
+  <div class="small muted">{{s.line2|clean}}</div>
+ </a>
+{% endfor %}
 </div>
 
-<div class=card><b>📧 Emails sent to {{users[me].email}}</b>
-<small>(a copy is shown here too)</small>
+<h2>Book a room</h2>
+<div class=card>
+ <form method=post action=/book class=form>
+  <div class=wide><label>Room</label><select name=room>{% for r in rooms %}<option>{{r}}</option>{% endfor %}</select></div>
+  <div><label>Starts in (min)</label><input name=in_minutes type=number min=0 value=0></div>
+  <div><label>Duration (min)</label><input name=duration type=number min=1 max=240 value=60></div>
+  <div><button class=btn>Book</button></div>
+ </form>
+ <p class="small muted" style="margin:10px 0 0">Check in at the door within the check-in window, or the booking is released and you get a strike.</p>
+</div>
+
+<h2>My bookings</h2>
+<div class=tablewrap><table>
+ <thead><tr><th>Room</th><th>Time</th><th>Status</th><th>Room check</th><th></th></tr></thead>
+ <tbody>
+ {% for b in my|reverse %}
+  <tr>
+   <td><b>{{b.room}}</b></td>
+   <td>{{b.start.strftime('%d %b, %H:%M')}} – {{b.end.strftime('%H:%M')}}</td>
+   <td>{% set st = {'booked':('Booked','p-off'),'confirmed':('Confirmed','p-ok'),'checked_in':('In progress','p-ok'),
+                    'done':('Completed','p-off'),'released':('No-show','p-bad'),'cancelled':('Cancelled','p-off')}[b.status] %}
+       <span class="pill {{st[1]}}">{{st[0]}}</span></td>
+   <td>{% if b.inspected %}{% if b.messy %}<span class="pill p-bad">Left messy · strike</span>{% else %}<span class="pill p-ok">Left clean</span>{% endif %}
+       {% else %}<span class=muted>–</span>{% endif %}</td>
+   <td style="text-align:right">
+    {% if b.status in ('booked','confirmed') %}
+     <form method=post action="/cancel/{{b.id}}" style=display:inline><button class="btn sec sm">Cancel</button></form>{% endif %}
+    {% if b.status == 'checked_in' %}
+     <form method=post action="/stop/{{b.id}}" style=display:inline><button class="btn danger sm">End now</button></form>{% endif %}
+   </td>
+  </tr>
+ {% else %}
+  <tr><td colspan=5 class=muted>No bookings yet.</td></tr>
+ {% endfor %}
+ </tbody>
+</table></div>
+
+<h2>Notifications</h2>
+<div class=card>
 {% for m in users[me].inbox %}
- <div class=mail><small>{{m.time.strftime('%H:%M:%S')}}</small><br><b>{{m.subject}}</b><br>{{m.text}}<br>
- {% for label, url in m.links %}<a href="{{url}}"><button>{{label}}</button></a>{% endfor %}</div>
-{% else %}<div>No emails yet</div>{% endfor %}
+ <div class=msg><span class="small muted">{{m.time.strftime('%d %b, %H:%M')}}</span><b>{{m.subject|clean}}</b>
+  <span>{{m.text|clean}}</span><br>
+  {% for label, url in m.links %}<a class="btn sec sm" style="margin-top:6px" href="{{url}}">{{label}}</a> {% endfor %}</div>
+{% else %}<span class=muted>No notifications.</span>{% endfor %}
 </div>
 
-<h2>Log</h2><pre>{{ log[:40]|join('\\n') }}</pre>
+<h2>Activity</h2>
+<details class=card><summary>Show the latest activity</summary>
+<pre>{% for line in log[:40] %}{{ line|clean }}
+{% endfor %}</pre></details>
+</main>
 """
 
 
@@ -819,6 +986,8 @@ def home():
         my=[b for b in bookings if b["user"] == me],
         log=log,
         ask=[b for b in bookings if b["user"] == me and b["asked"] and b["status"] == "booked"],
+        now=now(),
+        max_hours=MAX_HOURS_PER_DAY,
     )
 
 
