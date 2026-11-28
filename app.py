@@ -5,7 +5,8 @@ Features:
 - 50-student dataset with full names, 4-digit passcodes, strikes, and total ban tracking
 - Automatic JSON disk persistence (roombomb_data.json) across server restarts
 - Live /admin dashboard to view all 50 students' passcodes, strikes, bans, and logs
-- Max 4 hours of bookings per person per day (split however you like)
+- Max 4 hours of bookings per person per day (split however you like), booked in minutes
+- Stop a running booking early ("Stop now" on the booking page or "I'm leaving" on the door screen)
 - "Are you coming?" email 30 min before start (Yes / No links)
 - Check-in within 15 min of start: tap "I'm here" (= cut the fuse)
 - No check-in -> BOOM 💥, room is freed, strike; 3 strikes = banned for the semester
@@ -458,8 +459,7 @@ def checkout(room):
     b = current_booking(room)
     if not b or b["status"] != "checked_in":
         return jsonify(ok=False, message="Nobody is checked in right now"), 400
-    b["end"], b["status"] = now(), "done"
-    say(f"👋 {users[b['user']]['full_name']} left {room} (checked out)")
+    stop_booking(b)
     return jsonify(ok=True, user=b["user"])
 
 
@@ -614,8 +614,17 @@ def book():
     user, room = logged_in(), request.form["room"]
     if not user:
         return redirect("/login")
-    start = now() + timedelta(minutes=float(request.form["in_minutes"]))
-    end = start + timedelta(hours=float(request.form["hours"]))
+    try:
+        in_minutes = float(request.form.get("in_minutes") or 0)
+        duration = float(request.form.get("duration") or 0)
+    except ValueError:
+        say("Booking failed: please enter numbers for the start and the duration")
+        return redirect("/")
+    if in_minutes < 0 or duration <= 0:
+        say("Booking failed: the duration must be at least 1 minute")
+        return redirect("/")
+    start = now() + timedelta(minutes=in_minutes)
+    end = start + timedelta(minutes=duration)
     result = try_book(user, room, start, end)
     if isinstance(result, str):
         say(result)
@@ -628,6 +637,20 @@ def cancel(bid):
     if b and b["user"] == logged_in() and b["status"] in ("booked", "confirmed"):
         b["status"] = "cancelled"
         say(f"{users[b['user']]['full_name']} cancelled {b['room']} (no strike)")
+    return redirect("/")
+
+
+def stop_booking(b):
+    """End a running booking now: the room is free again (the camera checks it)."""
+    b["end"], b["status"] = now(), "done"
+    say(f"⏹ {users[b['user']]['full_name']} stopped the booking of {b['room']} early (room is free)")
+
+
+@app.post("/stop/<int:bid>")
+def stop(bid):
+    b = next((x for x in bookings if x["id"] == bid), None)
+    if b and b["user"] == logged_in() and b["status"] == "checked_in":
+        stop_booking(b)
     return redirect("/")
 
 
@@ -717,6 +740,7 @@ PAGE = """
  .mail{border-left:4px solid #6d5bd0;padding:6px 10px;margin:8px 0;background:#f5f3ff}
  .notify{background:#fff3c4;border:2px solid #e8a317;border-radius:12px;padding:12px 14px;margin:12px 0;font-size:18px}
  button{padding:8px 12px;margin:2px}
+ .stop{background:#d64545;color:#fff;border:0;border-radius:8px;font-weight:700}
  pre{background:#111;color:#b9f5d8;padding:10px;border-radius:8px;white-space:pre-wrap}
 </style>
 <h1>💣 The Room Bomb {{ '(demo timings)' if demo else '' }}</h1>
@@ -745,8 +769,10 @@ PAGE = """
 <div class=card><b>Book a room</b>
 <form method=post action=/book>
  <select name=room>{% for r in rooms %}<option>{{r}}</option>{% endfor %}</select>
- starts in <input name=in_minutes value=0 size=3> min, for
- <input name=hours value=1 size=3> h <button>Book</button></form></div>
+ starts in <input name=in_minutes type=number min=0 value=0 style=width:5em> min,
+ for <input name=duration type=number min=1 max=240 value=60 style=width:5em> min
+ <button>Book</button></form>
+ <small>How long do you need the room? In minutes (max 240 = 4 h per day).</small></div>
 
 <div class=card><b>My bookings</b>
 {% for b in my %}
@@ -754,6 +780,9 @@ PAGE = """
  {% if b.inspected %}{{ ' · 🧹 left messy (strike)' if b.messy else ' · ✨ left clean' }}{% endif %}
  {% if b.status in ('booked','confirmed') %}
   <form method=post action="/cancel/{{b.id}}" style=display:inline><button>Cancel</button></form>
+ {% endif %}
+ {% if b.status == 'checked_in' %}
+  <form method=post action="/stop/{{b.id}}" style=display:inline><button class=stop>⏹ Stop now (I'm leaving)</button></form>
  {% endif %}</div>
 {% else %}<div>No bookings yet</div>{% endfor %}
 </div>
@@ -952,6 +981,10 @@ function draw(d, changed) {
     if (d.state === 'sleepy') {
       btn.hidden = false; btn.textContent = '📅 Book now (up to 1 h)';
       btn.onclick = () => showPicker();
+    }
+    if (['in_use', 'defused', 'close', 'late'].includes(d.state)) {
+      btn.hidden = false; btn.textContent = "⏹ I'm leaving (stop now)";
+      btn.onclick = () => { if (confirm('End your booking now and free the room?')) fetch(api('/checkout'), { method: 'POST' }).then(poll); };
     }
   }
   if (changed) {
